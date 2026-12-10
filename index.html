@@ -107,7 +107,7 @@ SUB [address_dest], constant
 SUB [address_dest], [address_src]
                         </pre>
                         <b>Increment and Decrement</b>
-                        <p>Increments or decrements a register by one. This operations will modify the overflow and zero flag.</p>
+                        <p>Increments or decrements the value stored at an address by one. This operations will modify the overflow and zero flag.</p>
                         <pre>
 INC [address]
 DEC [address]
@@ -136,7 +136,7 @@ JP address
                             <tbody>
                                 <tr>
                                     <td>JO</td>
-                                    <td>Jump if overflow</td>
+                                    <td>Jump if overflow: the last result was above 255 or below 0. After <i>CMP</i>: jump if the first value is less than the second</td>
                                 </tr>
                                 <tr>
                                     <td>JZ</td>
@@ -239,7 +239,7 @@ end:
                             </thead>
                             <tbody>
                                 <tr style="text-align:center;" class="source-code">
-                                    <td><div style="margin:auto;" class="marker marker-ip"><small>{{ cpu.ip | number:displayHex }}</small></div></td>
+                                    <td><div style="margin:auto;" class="marker marker-ip"><small>{{ cpu.ip | byte:displayHex }}</small></div></td>
                                     <td><small>{{ cpu.zero | flag }}</small></td>
                                     <td><small>{{ cpu.carry | flag }}</small></td>
                                 </tr>
@@ -251,9 +251,9 @@ end:
                                  ng-repeat="m in memory.data track by $index"
                                  ng-class="getMemoryCellCss($index)">
                                  <div ng-class="getMemoryInnerCellCss($index)" ng-switch="isInstruction($index)">
-                                     <small ng-switch-default>{{ m | number:displayHex }}</small>
+                                     <small ng-switch-default>{{ m | byte:displayHex }}</small>
                                      <a ng-switch-when="true" ng-click="jumpToLine($index)">
-                                         <small>{{ m | number:displayHex }}</small>
+                                         <small>{{ m | byte:displayHex }}</small>
                                      </a>
                                  </div>
                             </div>
@@ -273,8 +273,8 @@ end:
                             </tr>
                             <tr ng-repeat="(name, value) in labels" class="codelabel">
                                 <td class="codelabel-name">{{ name }}</td>
-                                <td class="codelabel-line"><a ng-click="jumpToLine(value)">{{ value | number:displayHex }}</a></td>
-                                <td class="codelabel-value">{{ memory.data[value] | number:displayHex }}
+                                <td class="codelabel-line"><a ng-click="jumpToLine(value)">{{ value | byte:displayHex }}</a></td>
+                                <td class="codelabel-value">{{ memory.data[value] | byte:displayHex }}
                                     <span ng-if="memory.data[value] >= 32 && memory.data[value] <= 126">
                                         ('{{ getChar(memory.data[value]) }}')
                                     </span>

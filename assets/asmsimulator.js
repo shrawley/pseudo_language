@@ -1,3 +1,5 @@
+/* exported app */
+/* jshint -W079 */ // app is declared as a global for the other files; this is where it is defined.
 var app = angular.module('ASMSimulator', []);
 ;app.service('assembler', ['opcodes', function (opcodes) {
     return {
@@ -44,21 +46,21 @@ var app = angular.module('ASMSimulator', []);
                 }
             };
 
-            // Allowed: Register, Label or Number; SP+/-Number is allowed for 'regaddress' type
-            var parseRegOrNumber = function (input, typeReg, typeNumber) {
+            // Allowed: Label or Number. Returns {type: type, value: ...}; labels are resolved after assembly.
+            var parseLabelOrNumber = function (input, type) {
                 var label = parseLabel(input);
                 if (label !== undefined) {
-                    return {type: typeNumber, value: label};
+                    return {type: type, value: label};
                 } else {
                     var value = parseNumber(input);
 
                     if (isNaN(value)) {
-                        throw "Not a " + typeNumber + ": " + value;
+                        throw "Not a " + type + ": " + input;
                     }
                     else if (value < 0 || value > 255)
-                        throw typeNumber + " must have a value between 0-255";
+                        throw type + " must have a value between 0-255";
 
-                    return {type: typeNumber, value: value};
+                    return {type: type, value: value};
                 }
             };
 
@@ -68,9 +70,9 @@ var app = angular.module('ASMSimulator', []);
 
             var getValue = function (input) {
                 switch (input.slice(0, 1)) {
-                    case '[': // [number] or [register]
+                    case '[': // [number] or [label]
                         var address = input.slice(1, input.length - 1);
-                        return parseRegOrNumber(address, "regaddress", "address");
+                        return parseLabelOrNumber(address, "address");
                     case '"': // "String"
                         var text = input.slice(1, input.length - 1);
                         var chars = [];
@@ -86,8 +88,8 @@ var app = angular.module('ASMSimulator', []);
                             throw "Only one character is allowed. Use String instead";
 
                         return {type: "number", value: character.charCodeAt(0)};
-                    default: // REGISTER, NUMBER or LABEL
-                        return parseRegOrNumber(input, "register", "number");
+                    default: // NUMBER or LABEL
+                        return parseLabelOrNumber(input, "number");
                 }
             };
 
@@ -326,6 +328,9 @@ var app = angular.module('ASMSimulator', []);
     };
 }]);
 ;app.service('cpu', ['opcodes', 'memory', function(opcodes, memory) {
+    // Output is written to the memory above the stack pointer: cells (sp + 1) .. end of memory.
+    var OUTPUT_START_SP = 231;
+
     var cpu = {
         step: function() {
             var self = this;
@@ -334,197 +339,146 @@ var app = angular.module('ASMSimulator', []);
                 throw "FAULT. Reset to continue.";
             }
 
+            // Wrap a result into 0..255 and update the flags.
+            // Overflow (carry): the true result did not fit in 0..255. Zero: the stored result is 0.
+            var checkOperation = function(value) {
+                self.carry = value > 255 || value < 0;
+                value = ((value % 256) + 256) % 256;
+                self.zero = value === 0;
+
+                return value;
+            };
+
+            var jump = function(newIP) {
+                if (newIP < 0 || newIP >= memory.data.length) {
+                    throw "IP outside memory";
+                }
+                self.ip = newIP;
+            };
+
+            // Read the operand byte that follows the current position of the instruction pointer.
+            var nextByte = function() {
+                return memory.load(++self.ip);
+            };
+
+            var clearOutput = function() {
+                var start = self.sp + 1;
+                memory.clear(start, memory.data.length - start);
+                return start;
+            };
+
             try {
-                var checkGPR_SP = function(reg) {
-                    if (reg < 0 || reg >= 1 + self.gpr.length) {
-                        throw "Invalid register: " + reg;
-                    } else {
-                        return reg;
-                    }
-                };
-
-                var setGPR_SP = function(reg,value)
-                {
-                    if(reg >= 0 && reg < self.gpr.length) {
-                        self.gpr[reg] = value;
-                    } else if(reg == self.gpr.length) {
-                        self.sp = value;
-
-                        // Not likely to happen, since we always get here after checkOpertion().
-                        if (self.sp < self.minSP) {
-                            throw "Stack overflow";
-                        } else if (self.sp > self.maxSP) {
-                            throw "Stack underflow";
-                        }
-                    } else {
-                        throw "Invalid register: " + reg;
-                    }
-                };
-
-                var getGPR_SP = function(reg)
-                {
-                    if(reg >= 0 && reg < self.gpr.length) {
-                        return self.gpr[reg];
-                    } else if(reg == self.gpr.length) {
-                        return self.sp;
-                    } else {
-                        throw "Invalid register: " + reg;
-                    }
-                };
-
-                var checkOperation = function(value) {
-                    // Carry: the true result did not fit in 0..255. Zero: the stored (wrapped) result is 0.
-                    self.carry = value > 255 || value < 0;
-                    value = ((value % 256) + 256) % 256;
-                    self.zero = value === 0;
-
-                    return value;
-                };
-
-                var jump = function(newIP) {
-                    if (newIP < 0 || newIP >= memory.data.length) {
-                        throw "IP outside memory";
-                    } else {
-                        self.ip = newIP;
-                    }
-                };
-
                 if (self.ip < 0 || self.ip >= memory.data.length) {
                     throw "Instruction pointer is outside of memory";
                 }
 
-                var regTo, regFrom, memFrom, memTo, number;
+                var dest, src, pointer, value, outputStart, length;
                 var instr = memory.load(self.ip);
                 switch(instr) {
                     case opcodes.NONE:
-                        return false; // Abort step
-                    case opcodes.CP_NUMBER_TO_ADDRESS:
-                        memTo = memory.load(++self.ip);
-                        number = memory.load(++self.ip);
-                        memory.store(memTo, number);
+                        return false; // Halt
+                    case opcodes.CP_NUMBER_TO_ADDRESS:        // CP [dest], number
+                        dest = nextByte();
+                        memory.store(dest, nextByte());
                         self.ip++;
                         break;
-                    case opcodes.CP_ADDRESS_TO_ADDRESS:
-                        memTo = memory.load(++self.ip);
-                        memFrom = memory.load(memory.load(++self.ip));
-                        memory.store(memTo, memFrom);
+                    case opcodes.CP_ADDRESS_TO_ADDRESS:       // CP [dest], [src]
+                        dest = nextByte();
+                        memory.store(dest, memory.load(nextByte()));
                         self.ip++;
                         break;
-                    case opcodes.CTP_ADDRESS_TO_ADDRESS:
-                        addrTo = memory.load(memory.load(++self.ip));
-                        memFrom = memory.load(memory.load(++self.ip));
-                        memory.store(addrTo, memFrom);
+                    case opcodes.CTP_ADDRESS_TO_ADDRESS:      // CTP [pointer], [src]
+                        pointer = memory.load(nextByte());
+                        memory.store(pointer, memory.load(nextByte()));
                         self.ip++;
                         break;
-                    case opcodes.CTP_NUMBER_TO_ADDRESS:
-                        addrTo = memory.load(memory.load(++self.ip));
-                        number = memory.load(++self.ip);
-                        memory.store(addrTo, number);
+                    case opcodes.CTP_NUMBER_TO_ADDRESS:       // CTP [pointer], number
+                        pointer = memory.load(nextByte());
+                        memory.store(pointer, nextByte());
                         self.ip++;
                         break;
-                    case opcodes.CFP_ADDRESS_TO_ADDRESS:
-                        memTo = memory.load(++self.ip);
-                        addrFrom = memory.load(memory.load(memory.load(++self.ip)));
-                        memory.store(memTo, addrFrom);
+                    case opcodes.CFP_ADDRESS_TO_ADDRESS:      // CFP [dest], [pointer]
+                        dest = nextByte();
+                        pointer = memory.load(nextByte());
+                        memory.store(dest, memory.load(pointer));
                         self.ip++;
                         break;
-                    case opcodes.ADD_NUMBER_TO_ADDRESS:
-                        memTo = memory.load(++self.ip);
-                        srcNum = memory.load(memTo);
-                        number = memory.load(++self.ip);
-                        memory.store(memTo, checkOperation(srcNum + number));
+                    case opcodes.ADD_NUMBER_TO_ADDRESS:       // ADD [dest], number
+                        dest = nextByte();
+                        memory.store(dest, checkOperation(memory.load(dest) + nextByte()));
                         self.ip++;
                         break;
-                    case opcodes.ADD_ADDRESS_TO_ADDRESS:
-                        memTo = memory.load(++self.ip);
-                        memFrom = memory.load(++self.ip);
-                        srcNum = memory.load(memTo);
-                        srcNum1 = memory.load(memFrom);
-                        memory.store(memTo, checkOperation(srcNum + srcNum1));
+                    case opcodes.ADD_ADDRESS_TO_ADDRESS:      // ADD [dest], [src]
+                        dest = nextByte();
+                        src = nextByte();
+                        memory.store(dest, checkOperation(memory.load(dest) + memory.load(src)));
                         self.ip++;
                         break;
-                    case opcodes.SUB_NUMBER_FROM_ADDRESS:
-                        memTo = memory.load(++self.ip);
-                        destNum = memory.load(memTo);
-                        number = memory.load(++self.ip);
-                        memory.store(memTo, checkOperation(destNum - number));
+                    case opcodes.SUB_NUMBER_FROM_ADDRESS:     // SUB [dest], number
+                        dest = nextByte();
+                        memory.store(dest, checkOperation(memory.load(dest) - nextByte()));
                         self.ip++;
                         break;
-                    case opcodes.SUB_ADDRESS_FROM_ADDRESS:
-                        memTo = memory.load(++self.ip);
-                        memFrom = memory.load(++self.ip);
-                        number1 = memory.load(memTo);
-                        number2 = memory.load(memFrom);
-                        memory.store(memTo, checkOperation(number1 - number2));
+                    case opcodes.SUB_ADDRESS_FROM_ADDRESS:    // SUB [dest], [src]
+                        dest = nextByte();
+                        src = nextByte();
+                        memory.store(dest, checkOperation(memory.load(dest) - memory.load(src)));
                         self.ip++;
                         break;
-                    case opcodes.INC_ADDRESS:
-                        memTo = memory.load(++self.ip);
-                        number = memory.load(memTo);
-                        memory.store(memTo, checkOperation(++number));
+                    case opcodes.INC_ADDRESS:                 // INC [dest]
+                        dest = nextByte();
+                        memory.store(dest, checkOperation(memory.load(dest) + 1));
                         self.ip++;
                         break;
-                    case opcodes.DEC_ADDRESS:
-                        memTo = memory.load(++self.ip);
-                        number = memory.load(memTo);
-                        memory.store(memTo, checkOperation(--number));
+                    case opcodes.DEC_ADDRESS:                 // DEC [dest]
+                        dest = nextByte();
+                        memory.store(dest, checkOperation(memory.load(dest) - 1));
                         self.ip++;
                         break;
-                    case opcodes.CMP_ADDRESS_WITH_ADDRESS:
-                        memTo = memory.load(++self.ip);
-                        memFrom = memory.load(++self.ip);
-                        number1 = memory.load(memTo);
-                        number2 = memory.load(memFrom);
-                        checkOperation(number1 - number2);
+                    case opcodes.CMP_ADDRESS_WITH_ADDRESS:    // CMP [a], [b]
+                        dest = nextByte();
+                        src = nextByte();
+                        checkOperation(memory.load(dest) - memory.load(src));
                         self.ip++;
                         break;
-                    case opcodes.CMP_NUMBER_WITH_ADDRESS:
-                        memTo = memory.load(++self.ip);
-                        number1 = memory.load(memTo);
-                        number2 = memory.load(++self.ip);
-                        checkOperation(number1 - number2);
+                    case opcodes.CMP_NUMBER_WITH_ADDRESS:     // CMP [a], number
+                        dest = nextByte();
+                        checkOperation(memory.load(dest) - nextByte());
                         self.ip++;
                         break;
                     case opcodes.JP_ADDRESS:
-                        number = memory.load(++self.ip);
-                        jump(number);
+                        jump(nextByte());
                         break;
-                    case opcodes.JC_ADDRESS:
-                        number = memory.load(++self.ip);
+                    case opcodes.JC_ADDRESS:                  // JO in the assembler
+                        value = nextByte();
                         if (self.carry) {
-                            jump(number);
+                            jump(value);
                         } else {
                             self.ip++;
                         }
                         break;
                     case opcodes.JZ_ADDRESS:
-                        number = memory.load(++self.ip);
+                        value = nextByte();
                         if (self.zero) {
-                            jump(number);
+                            jump(value);
                         } else {
                             self.ip++;
                         }
                         break;
-                    case opcodes.PRINT_DECIMAL://continue here, needs debug
-                        addressFrom = memory.load(++self.ip);
-                        number = memory.load(addressFrom);
-                        addressTo = self.sp + 1;
-                        memory.clear(addressTo, memory.data.length - addressTo);
-                        memory.copyString(addressTo, number.toString());
+                    case opcodes.PRINT_DECIMAL:               // PRND [src]
+                        value = memory.load(nextByte());
+                        outputStart = clearOutput();
+                        memory.copyString(outputStart, value.toString());
                         self.ip++;
                         break;
-                    case opcodes.PRINT_STRING:
-                        addressFrom = memory.load(++self.ip);
-                        addressTo = self.sp + 1;
-                        memory.clear(addressTo, memory.data.length - addressTo);
-                        count = 0;
-                        addr = addressFrom;
-                        value = memory.load(addr++);
-                        while (count < 24 && value > 0) {
-                          ++count;
-                          value = memory.load(addr++);
+                    case opcodes.PRINT_STRING:                // PRNS [src]: zero-terminated string
+                        src = nextByte();
+                        outputStart = clearOutput();
+                        length = 0;
+                        while (length < memory.data.length - outputStart && memory.load(src + length) > 0) {
+                            length++;
                         }
-                        memory.copy(addressTo, addressFrom, count);
+                        memory.copy(outputStart, src, length);
                         self.ip++;
                         break;
                     default:
@@ -539,11 +493,8 @@ var app = angular.module('ASMSimulator', []);
         },
         reset: function() {
             var self = this;
-            self.maxSP = 231;
-            self.minSP = 0;
 
-            self.gpr = [0, 0, 0, 0];
-            self.sp = self.maxSP;
+            self.sp = OUTPUT_START_SP;
             self.ip = 0;
             self.zero = false;
             self.carry = false;
@@ -558,81 +509,58 @@ var app = angular.module('ASMSimulator', []);
     var memory = {
         data: Array(256),
         lastAccess: -1,
-        load: function (address) {
-            var self = this;
 
-            if (address < 0 || address >= self.data.length) {
+        // Throw unless cells address .. address + count - 1 are all inside memory.
+        checkRange: function (address, count) {
+            if (address < 0 || address >= this.data.length || address + count > this.data.length) {
                 throw "Memory access violation at " + address;
             }
-
-            self.lastAccess = address;
-            return self.data[address];
+        },
+        load: function (address) {
+            this.checkRange(address, 1);
+            this.lastAccess = address;
+            return this.data[address];
         },
         store: function (address, value) {
-            var self = this;
-
-            if (address < 0 || address >= self.data.length) {
-                throw "Memory access violation at " + address;
-            }
-
-            self.lastAccess = address;
-            self.data[address] = value;
+            this.checkRange(address, 1);
+            this.lastAccess = address;
+            this.data[address] = value;
         },
         clear: function (addressTo, count) {
-          var self = this;
-
-          if (addressTo < 0 || addressTo >= self.data.length || addressTo + count > self.data.length) {
-              throw "Memory access violation at " + addressTo;
-          }
-          for (i = 0; i < count; ++i) {
-            self.data[addressTo + i] = 0;
-          }
-          self.lastAccess = addressTo + count;
+            this.checkRange(addressTo, count);
+            for (var i = 0; i < count; i++) {
+                this.data[addressTo + i] = 0;
+            }
+            this.lastAccess = addressTo + count;
         },
+        // Copy count cells; source and destination may overlap.
         copy: function (addressTo, addressFrom, count) {
-            var self = this;
-
-            if (addressTo < 0 || addressTo >= self.data.length || addressTo + count > self.data.length) {
-                throw "Memory access violation at " + addressTo;
+            var i;
+            this.checkRange(addressTo, count);
+            this.checkRange(addressFrom, count);
+            if (addressTo > addressFrom) {
+                for (i = count - 1; i >= 0; i--) {
+                    this.data[addressTo + i] = this.data[addressFrom + i];
+                }
+            } else {
+                for (i = 0; i < count; i++) {
+                    this.data[addressTo + i] = this.data[addressFrom + i];
+                }
             }
-            else if (addressFrom < 0 || addressFrom >= self.data.length || addressFrom + count > self.data.length) {
-                throw "Memory access violation at " + addressFrom;
-            }
-            else if (addressFrom > addressTo && addressFrom < addressTo + count) {
-                throw "Memory access violation at " + addressTo;
-            }
-            for (i = 0; i < count; ++i) {
-              self.data[addressTo + i] = self.data[addressFrom + i];
-            }
-            self.lastAccess = addressTo + count;
+            this.lastAccess = addressTo + count;
         },
+        // Store each character of str as its character code.
         copyString: function (addressTo, str) {
-            var self = this;
-            var count = str.length;
-            if (addressTo < 0 || addressTo >= self.data.length || addressTo + count > self.data.length) {
-                throw "Memory access violation at " + addressTo;
+            this.checkRange(addressTo, str.length);
+            for (var i = 0; i < str.length; i++) {
+                this.data[addressTo + i] = str.charCodeAt(i);
             }
-            for (i = 0; i < count; ++i) {
-              var n = str.substr(i, 1);
-              if (n === '-')
-              {
-                  n = 45;
-              }
-              else if (n >= '0' || n <= '9')
-              {
-                  n = parseInt(n, 10) + 48;
-              }
-              self.data[addressTo + i] = n;
-            }
-            self.lastAccess = addressTo + count;
+            this.lastAccess = addressTo + str.length;
         },
-
         reset: function () {
-            var self = this;
-
-            self.lastAccess = -1;
-            for (var i = 0, l = self.data.length; i < l; i++) {
-                self.data[i] = 0;
+            this.lastAccess = -1;
+            for (var i = 0, l = this.data.length; i < l; i++) {
+                this.data[i] = 0;
             }
         }
     };
@@ -665,6 +593,16 @@ var app = angular.module('ASMSimulator', []);
 
     return opcodes;
 }]);
+;app.filter('byte', function() {
+    return function(input, isHex) {
+        if (isHex) {
+            var hex = input.toString(16).toUpperCase();
+            return hex.length == 1 ? "0" + hex: hex;
+        } else {
+            return input.toString(10);
+        }
+    };
+});
 ;app.controller('Ctrl', ['$document', '$scope', '$timeout', 'cpu', 'memory', 'assembler', function ($document, $scope, $timeout, cpu, memory, assembler) {
     $scope.memory = memory;
     $scope.cpu = cpu;
@@ -810,21 +748,11 @@ var app = angular.module('ASMSimulator', []);
         return input.toString().toUpperCase();
     };
 });
-;app.filter('number', function() {
-    return function(input, isHex) {
-        if (isHex) {
-            var hex = input.toString(16).toUpperCase();
-            return hex.length == 1 ? "0" + hex: hex;
-        } else {
-            return input.toString(10);
-        }
-    };
-});
 ;// Source: http://lostsource.com/2012/11/30/selecting-textarea-line.html
 app.directive('selectLine', [function () {
     return {
         restrict: 'A',
-        link: function (scope, element, attrs, controller) {
+        link: function (scope, element) {
             scope.$watch('selectedLine', function () {
                 if (scope.selectedLine >= 0) {
                     var lines = element[0].value.split("\n");
@@ -871,7 +799,7 @@ app.directive('selectLine', [function () {
 ;app.directive('tabSupport', [function () {
     return {
         restrict: 'A',
-        link: function (scope, element, attrs, controller) {
+        link: function (scope, element) {
             element.bind("keydown", function (e) {
                 if (e.keyCode === 9) {
                     var val = this.value;

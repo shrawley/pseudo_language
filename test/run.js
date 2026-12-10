@@ -1,6 +1,7 @@
 // Headless tests for the assembler and emulator.
 // Run with `npm test` (Node) or `gjs test/run.js` from the repository root.
 /* global require, process, imports, print */
+/* jshint evil: true, -W067 */
 (function () {
     'use strict';
 
@@ -40,7 +41,8 @@
 
     ['src/emulator/opcodes.js', 'src/emulator/memory.js',
      'src/emulator/cpu.js', 'src/assembler/asm.js'].forEach(function (f) {
-        (0, eval)(readFile(f));
+        // Strict mode turns any assignment to an undeclared variable into an error.
+        (0, eval)('"use strict";\n' + readFile(f));
     });
 
     var assembler = services.assembler, cpu = services.cpu, memory = services.memory;
@@ -151,6 +153,33 @@
 
     run('jp s\nv: db 123\ns: prnd [v]');
     eq('prnd prints decimal', outputText(), '123');
+
+    // --- pointers and jumps ---
+    run('jp s\nv: db 0\np: db 2\nw: db 77\ns: ctp [p], 42');
+    eq('ctp number stores through pointer', memory.data[V], 42);
+
+    run('jp s\nv: db 0\np: db 2\nw: db 77\ns: ctp [p], [w]');
+    eq('ctp address stores through pointer', memory.data[V], 77);
+
+    run('jp s\nv: db 0\np: db 4\nw: db 77\ns: cfp [v], [p]');
+    eq('cfp loads through pointer', memory.data[V], 77);
+
+    run('jp s\nv: db 2\ns: cmp [v], 3\njo less\ncp [v], 99\nless:');
+    eq('jo taken when first value is less', memory.data[V], 2);
+
+    run('jp s\nv: db 4\ns: cmp [v], 3\njo less\ncp [v], 99\nless:');
+    eq('jo not taken when first value is greater', memory.data[V], 99);
+
+    // --- memory.copy handles overlap in both directions ---
+    memory.reset();
+    [1, 2, 3, 4].forEach(function (x, i) { memory.data[10 + i] = x; });
+    memory.copy(12, 10, 4);
+    eq('copy forward overlap', memory.data.slice(10, 16), [1, 2, 1, 2, 3, 4]);
+
+    memory.reset();
+    [1, 2, 3, 4].forEach(function (x, i) { memory.data[12 + i] = x; });
+    memory.copy(10, 12, 4);
+    eq('copy backward overlap', memory.data.slice(10, 14), [1, 2, 3, 4]);
 
     // --- bundled smoke program still runs ---
     eq('test.asm runs without fault', run(readFile('test.asm')), null);

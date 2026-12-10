@@ -5,7 +5,6 @@ A simulator which provides a simplified assembler syntax. Press Help inside the 
 
 ### Features
 - 8-bit CPU
-- 4 general purpose registers
 - 256 bytes of memory
 - Console output
 

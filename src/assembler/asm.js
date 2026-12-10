@@ -43,21 +43,21 @@ app.service('assembler', ['opcodes', function (opcodes) {
                 }
             };
 
-            // Allowed: Register, Label or Number; SP+/-Number is allowed for 'regaddress' type
-            var parseRegOrNumber = function (input, typeReg, typeNumber) {
+            // Allowed: Label or Number. Returns {type: type, value: ...}; labels are resolved after assembly.
+            var parseLabelOrNumber = function (input, type) {
                 var label = parseLabel(input);
                 if (label !== undefined) {
-                    return {type: typeNumber, value: label};
+                    return {type: type, value: label};
                 } else {
                     var value = parseNumber(input);
 
                     if (isNaN(value)) {
-                        throw "Not a " + typeNumber + ": " + value;
+                        throw "Not a " + type + ": " + input;
                     }
                     else if (value < 0 || value > 255)
-                        throw typeNumber + " must have a value between 0-255";
+                        throw type + " must have a value between 0-255";
 
-                    return {type: typeNumber, value: value};
+                    return {type: type, value: value};
                 }
             };
 
@@ -67,9 +67,9 @@ app.service('assembler', ['opcodes', function (opcodes) {
 
             var getValue = function (input) {
                 switch (input.slice(0, 1)) {
-                    case '[': // [number] or [register]
+                    case '[': // [number] or [label]
                         var address = input.slice(1, input.length - 1);
-                        return parseRegOrNumber(address, "regaddress", "address");
+                        return parseLabelOrNumber(address, "address");
                     case '"': // "String"
                         var text = input.slice(1, input.length - 1);
                         var chars = [];
@@ -85,8 +85,8 @@ app.service('assembler', ['opcodes', function (opcodes) {
                             throw "Only one character is allowed. Use String instead";
 
                         return {type: "number", value: character.charCodeAt(0)};
-                    default: // REGISTER, NUMBER or LABEL
-                        return parseRegOrNumber(input, "register", "number");
+                    default: // NUMBER or LABEL
+                        return parseLabelOrNumber(input, "number");
                 }
             };
 

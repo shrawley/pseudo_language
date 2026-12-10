@@ -2,7 +2,7 @@
 app.directive('selectLine', [function () {
     return {
         restrict: 'A',
-        link: function (scope, element, attrs, controller) {
+        link: function (scope, element) {
             scope.$watch('selectedLine', function () {
                 if (scope.selectedLine >= 0) {
                     var lines = element[0].value.split("\n");

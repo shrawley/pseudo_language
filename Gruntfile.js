@@ -1,3 +1,4 @@
+/* jshint node: true */
 module.exports = function(grunt) {
 
     grunt.initConfig({
@@ -22,13 +23,16 @@ module.exports = function(grunt) {
             }
         },
         jshint: {
-            files: ['Gruntfile.js', 'src/**/*.js'],
+            files: ['Gruntfile.js', 'src/**/*.js', 'test/**/*.js'],
             options: {
                 // options here to override JSHint defaults
                 trailing: true,
+                undef: true,
+                unused: true,
+                browser: true,
                 globals: {
-                    browser: true,
-                    console: true
+                    app: false,
+                    angular: false
                 }
             }
         },

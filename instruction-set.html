@@ -39,7 +39,7 @@ Character: 'A'
 String: "Hello World!"
 </pre>
         <p>Operands can either be a memory address or a constant.
-		Instead of defining an address as a constant or by using a register you can use labels. The assembler will then replace the label with the corresponding constant.</p>
+		Instead of defining an address as a constant you can use labels. The assembler will then replace the label with the corresponding constant.</p>
 <pre>
 Address using a constant: [100]
 Address using a label: label
@@ -66,7 +66,7 @@ SUB address_dest, constant
 SUB address_dest, address_src
 </pre>
         <b>Increment and Decrement</b>
-        <p>Increments or decrements a register by one. This operations will modify the overflow and zero flag.</p>
+        <p>Increments or decrements the value stored at an address by one. This operations will modify the overflow and zero flag.</p>
 <pre>
 INC address
 DEC address
@@ -95,7 +95,7 @@ JP address
             <tbody>
                 <tr>
                     <td>JO</td>
-                    <td>Jump if overflow</td>
+                    <td>Jump if overflow: the last result was above 255 or below 0. After <i>CMP</i>: jump if the first value is less than the second</td>
                 </tr>
                 <tr>
                     <td>JZ</td>

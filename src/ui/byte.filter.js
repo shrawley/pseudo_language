@@ -1,4 +1,4 @@
-app.filter('number', function() {
+app.filter('byte', function() {
     return function(input, isHex) {
         if (isHex) {
             var hex = input.toString(16).toUpperCase();
