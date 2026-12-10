@@ -620,6 +620,7 @@ var app = angular.module('ASMSimulator', []);
     $scope.code = "; Simple example\n;for (char i = 0; i < 50; ++i)\njp loop\ni: db 0             ;char i = 0;\nloop: cmp [i], 50   ;check i against 50\njz end              ;goto end if i==50\ninc [i]             ;i++\njp loop             ;goto loop\nend:\n";
 
     $scope.reset = function () {
+        $scope.stop();
         cpu.reset();
         memory.reset();
         $scope.error = '';
@@ -770,7 +771,9 @@ app.directive('selectLine', [function () {
 
                     // Chrome / Firefox
                     if (typeof(element[0].selectionStart) != "undefined") {
-                        element[0].focus();
+                        // preventScroll: this runs on every step while the program runs. Scrolling the
+                        // page here moves the Stop button out from under the pointer and the click is lost.
+                        element[0].focus({preventScroll: true});
                         element[0].selectionStart = startPos;
                         element[0].selectionEnd = endPos;
                     }
