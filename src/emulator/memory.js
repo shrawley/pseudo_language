@@ -25,7 +25,7 @@ app.service('memory', [function () {
         clear: function (addressTo, count) {
           var self = this;
 
-          if (addressTo < 0 || addressTo >= self.data.length || addressTo + count >= self.data.length) {
+          if (addressTo < 0 || addressTo >= self.data.length || addressTo + count > self.data.length) {
               throw "Memory access violation at " + addressTo;
           }
           for (i = 0; i < count; ++i) {
@@ -36,10 +36,10 @@ app.service('memory', [function () {
         copy: function (addressTo, addressFrom, count) {
             var self = this;
 
-            if (addressTo < 0 || addressTo >= self.data.length || addressTo + count >= self.data.length) {
+            if (addressTo < 0 || addressTo >= self.data.length || addressTo + count > self.data.length) {
                 throw "Memory access violation at " + addressTo;
             }
-            else if (addressFrom < 0 || addressFrom >= self.data.length || addressFrom + count >= self.data.length) {
+            else if (addressFrom < 0 || addressFrom >= self.data.length || addressFrom + count > self.data.length) {
                 throw "Memory access violation at " + addressFrom;
             }
             else if (addressFrom > addressTo && addressFrom < addressTo + count) {
@@ -53,7 +53,7 @@ app.service('memory', [function () {
         copyString: function (addressTo, str) {
             var self = this;
             var count = str.length;
-            if (addressTo < 0 || addressTo >= self.data.length || addressTo + count >= self.data.length) {
+            if (addressTo < 0 || addressTo >= self.data.length || addressTo + count > self.data.length) {
                 throw "Memory access violation at " + addressTo;
             }
             for (i = 0; i < count; ++i) {
@@ -66,7 +66,6 @@ app.service('memory', [function () {
               {
                   n = parseInt(n, 10) + 48;
               }
-              console.log(n);
               self.data[addressTo + i] = n;
             }
             self.lastAccess = addressTo + count;

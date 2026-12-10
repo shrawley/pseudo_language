@@ -46,18 +46,10 @@ app.service('cpu', ['opcodes', 'memory', function(opcodes, memory) {
                 };
 
                 var checkOperation = function(value) {
-                    self.zero = false;
-                    self.carry = false;
-
-                    if (value >= 256) {
-                        self.carry = true;
-                        value = value % 256;
-                    } else if (value === 0) {
-                        self.zero = true;
-                    } else if (value < 0) {
-                        self.carry = true;
-                        value = 256 - (-value) % 256;
-                    }
+                    // Carry: the true result did not fit in 0..255. Zero: the stored (wrapped) result is 0.
+                    self.carry = value > 255 || value < 0;
+                    value = ((value % 256) + 256) % 256;
+                    self.zero = value === 0;
 
                     return value;
                 };
@@ -113,7 +105,7 @@ app.service('cpu', ['opcodes', 'memory', function(opcodes, memory) {
                         memTo = memory.load(++self.ip);
                         srcNum = memory.load(memTo);
                         number = memory.load(++self.ip);
-                        memory.store(memTo, srcNum + number);
+                        memory.store(memTo, checkOperation(srcNum + number));
                         self.ip++;
                         break;
                     case opcodes.ADD_ADDRESS_TO_ADDRESS:
@@ -121,7 +113,7 @@ app.service('cpu', ['opcodes', 'memory', function(opcodes, memory) {
                         memFrom = memory.load(++self.ip);
                         srcNum = memory.load(memTo);
                         srcNum1 = memory.load(memFrom);
-                        memory.store(memTo, srcNum + srcNum1);
+                        memory.store(memTo, checkOperation(srcNum + srcNum1));
                         self.ip++;
                         break;
                     case opcodes.SUB_NUMBER_FROM_ADDRESS:
@@ -190,14 +182,14 @@ app.service('cpu', ['opcodes', 'memory', function(opcodes, memory) {
                         addressFrom = memory.load(++self.ip);
                         number = memory.load(addressFrom);
                         addressTo = self.sp + 1;
-                        memory.clear(addressTo, 23);
+                        memory.clear(addressTo, memory.data.length - addressTo);
                         memory.copyString(addressTo, number.toString());
                         self.ip++;
                         break;
                     case opcodes.PRINT_STRING:
                         addressFrom = memory.load(++self.ip);
                         addressTo = self.sp + 1;
-                        memory.clear(addressTo, 23);
+                        memory.clear(addressTo, memory.data.length - addressTo);
                         count = 0;
                         addr = addressFrom;
                         value = memory.load(addr++);

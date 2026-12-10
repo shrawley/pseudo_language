@@ -4,6 +4,9 @@
   "description": "Simple Pseudo Language",
   "author": "Konstantin Zheludev",
   "license": "MIT",
+  "scripts": {
+    "test": "node test/run.js"
+  },
   "devDependencies": {
     "grunt": "^1.4.0",
     "grunt-contrib-concat": "^1.0.1",

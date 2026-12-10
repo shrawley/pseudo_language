@@ -96,6 +96,7 @@ var app = angular.module('ASMSimulator', []);
                 if (upperLabel in normalizedLabels)
                     throw "Duplicate label: " + label;
 
+                normalizedLabels[upperLabel] = true;
                 labels[label] = code.length;
             };
 
@@ -372,18 +373,10 @@ var app = angular.module('ASMSimulator', []);
                 };
 
                 var checkOperation = function(value) {
-                    self.zero = false;
-                    self.carry = false;
-
-                    if (value >= 256) {
-                        self.carry = true;
-                        value = value % 256;
-                    } else if (value === 0) {
-                        self.zero = true;
-                    } else if (value < 0) {
-                        self.carry = true;
-                        value = 256 - (-value) % 256;
-                    }
+                    // Carry: the true result did not fit in 0..255. Zero: the stored (wrapped) result is 0.
+                    self.carry = value > 255 || value < 0;
+                    value = ((value % 256) + 256) % 256;
+                    self.zero = value === 0;
 
                     return value;
                 };
@@ -439,7 +432,7 @@ var app = angular.module('ASMSimulator', []);
                         memTo = memory.load(++self.ip);
                         srcNum = memory.load(memTo);
                         number = memory.load(++self.ip);
-                        memory.store(memTo, srcNum + number);
+                        memory.store(memTo, checkOperation(srcNum + number));
                         self.ip++;
                         break;
                     case opcodes.ADD_ADDRESS_TO_ADDRESS:
@@ -447,7 +440,7 @@ var app = angular.module('ASMSimulator', []);
                         memFrom = memory.load(++self.ip);
                         srcNum = memory.load(memTo);
                         srcNum1 = memory.load(memFrom);
-                        memory.store(memTo, srcNum + srcNum1);
+                        memory.store(memTo, checkOperation(srcNum + srcNum1));
                         self.ip++;
                         break;
                     case opcodes.SUB_NUMBER_FROM_ADDRESS:
@@ -516,14 +509,14 @@ var app = angular.module('ASMSimulator', []);
                         addressFrom = memory.load(++self.ip);
                         number = memory.load(addressFrom);
                         addressTo = self.sp + 1;
-                        memory.clear(addressTo, 23);
+                        memory.clear(addressTo, memory.data.length - addressTo);
                         memory.copyString(addressTo, number.toString());
                         self.ip++;
                         break;
                     case opcodes.PRINT_STRING:
                         addressFrom = memory.load(++self.ip);
                         addressTo = self.sp + 1;
-                        memory.clear(addressTo, 23);
+                        memory.clear(addressTo, memory.data.length - addressTo);
                         count = 0;
                         addr = addressFrom;
                         value = memory.load(addr++);
@@ -588,7 +581,7 @@ var app = angular.module('ASMSimulator', []);
         clear: function (addressTo, count) {
           var self = this;
 
-          if (addressTo < 0 || addressTo >= self.data.length || addressTo + count >= self.data.length) {
+          if (addressTo < 0 || addressTo >= self.data.length || addressTo + count > self.data.length) {
               throw "Memory access violation at " + addressTo;
           }
           for (i = 0; i < count; ++i) {
@@ -599,10 +592,10 @@ var app = angular.module('ASMSimulator', []);
         copy: function (addressTo, addressFrom, count) {
             var self = this;
 
-            if (addressTo < 0 || addressTo >= self.data.length || addressTo + count >= self.data.length) {
+            if (addressTo < 0 || addressTo >= self.data.length || addressTo + count > self.data.length) {
                 throw "Memory access violation at " + addressTo;
             }
-            else if (addressFrom < 0 || addressFrom >= self.data.length || addressFrom + count >= self.data.length) {
+            else if (addressFrom < 0 || addressFrom >= self.data.length || addressFrom + count > self.data.length) {
                 throw "Memory access violation at " + addressFrom;
             }
             else if (addressFrom > addressTo && addressFrom < addressTo + count) {
@@ -616,7 +609,7 @@ var app = angular.module('ASMSimulator', []);
         copyString: function (addressTo, str) {
             var self = this;
             var count = str.length;
-            if (addressTo < 0 || addressTo >= self.data.length || addressTo + count >= self.data.length) {
+            if (addressTo < 0 || addressTo >= self.data.length || addressTo + count > self.data.length) {
                 throw "Memory access violation at " + addressTo;
             }
             for (i = 0; i < count; ++i) {
@@ -629,7 +622,6 @@ var app = angular.module('ASMSimulator', []);
               {
                   n = parseInt(n, 10) + 48;
               }
-              console.log(n);
               self.data[addressTo + i] = n;
             }
             self.lastAccess = addressTo + count;

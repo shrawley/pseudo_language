@@ -95,6 +95,7 @@ app.service('assembler', ['opcodes', function (opcodes) {
                 if (upperLabel in normalizedLabels)
                     throw "Duplicate label: " + label;
 
+                normalizedLabels[upperLabel] = true;
                 labels[label] = code.length;
             };
 
